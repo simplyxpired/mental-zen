@@ -6,7 +6,9 @@ import 'firebase_options.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
   runApp(const MentalZenApp(home: AuthGate()));
 }
 
@@ -102,7 +104,10 @@ class _AuthScreenState extends State<AuthScreen> {
           password: password,
         );
       } else {
-        await auth.signInWithEmailAndPassword(email: email, password: password);
+        await auth.signInWithEmailAndPassword(
+          email: email,
+          password: password,
+        );
       }
     } on FirebaseAuthException catch (error) {
       if (!mounted) return;
@@ -250,7 +255,11 @@ class HomeScreen extends StatelessWidget {
 }
 
 class JournalScreen extends StatelessWidget {
-  const JournalScreen({super.key, required this.title, required this.message});
+  const JournalScreen({
+    super.key,
+    required this.title,
+    required this.message,
+  });
 
   final String title;
   final String message;
