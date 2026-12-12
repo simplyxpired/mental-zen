@@ -2,6 +2,45 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+class JournalTheme {
+  const JournalTheme(this.name, this.matchedWords);
+
+  final String name;
+  final List<String> matchedWords;
+}
+
+JournalTheme? suggestJournalTheme(String text) {
+  const themeWords = {
+    'School': ['class', 'exam', 'homework', 'study'],
+    'Sleep': ['sleep', 'tired', 'bed', 'rest'],
+    'Social': ['friend', 'friends', 'family', 'party'],
+  };
+
+  final words = RegExp(r'[a-z]+')
+      .allMatches(text.toLowerCase())
+      .map((match) => match.group(0)!)
+      .toSet();
+
+  JournalTheme? bestTheme;
+  var bestScore = 0;
+  var hasTie = false;
+
+  for (final theme in themeWords.entries) {
+    final matches = theme.value.where(words.contains).toList();
+
+    if (matches.length > bestScore) {
+      bestScore = matches.length;
+      bestTheme = JournalTheme(theme.key, matches);
+      hasTie = false;
+    } else if (matches.isNotEmpty && matches.length == bestScore) {
+      hasTie = true;
+    }
+  }
+
+  if (hasTie) return null;
+  return bestTheme;
+}
+
 class NewEntryScreen extends StatefulWidget {
   const NewEntryScreen({super.key});
 
@@ -10,32 +49,47 @@ class NewEntryScreen extends StatefulWidget {
 }
 
 class _NewEntryScreenState extends State<NewEntryScreen> {
-  static const _moods = ['Happy', 'Calm', 'Okay', 'Sad', 'Stressed'];
+  static const moods = ['Happy', 'Calm', 'Okay', 'Sad', 'Stressed'];
 
-  final _text = TextEditingController();
-  String? _mood;
-  String? _error;
-  bool _saving = false;
+  final textController = TextEditingController();
+  String? selectedMood;
+  String? errorMessage;
+  String? themeMessage;
+  bool isSaving = false;
 
-  Future<void> _save() async {
-    if (_saving) return;
+  void checkTheme() {
+    final theme = suggestJournalTheme(textController.text);
 
-    final text = _text.text.trim();
-    final mood = _mood;
-    final user = FirebaseAuth.instance.currentUser;
+    setState(() {
+      if (theme == null) {
+        themeMessage = 'No clear theme yet.';
+      } else {
+        final words = theme.matchedWords.join(', ');
+        themeMessage = 'Suggested theme: ${theme.name} (matched: $words)';
+      }
+    });
+  }
+
+  Future<void> saveEntry() async {
+    if (isSaving) return;
+
+    final text = textController.text.trim();
+    final mood = selectedMood;
 
     if (mood == null || text.isEmpty) {
-      setState(() => _error = 'Pick a mood and write a journal entry.');
+      setState(() => errorMessage = 'Pick a mood and write a journal entry.');
       return;
     }
+
+    final user = FirebaseAuth.instance.currentUser;
     if (user == null) {
-      setState(() => _error = 'Sign in again to save your entry.');
+      setState(() => errorMessage = 'Sign in again to save your entry.');
       return;
     }
 
     setState(() {
-      _saving = true;
-      _error = null;
+      isSaving = true;
+      errorMessage = null;
     });
 
     try {
@@ -54,15 +108,15 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
     } on FirebaseException {
       if (!mounted) return;
       setState(() {
-        _saving = false;
-        _error = 'Could not save your entry. Try again.';
+        isSaving = false;
+        errorMessage = 'Could not save your entry. Try again.';
       });
     }
   }
 
   @override
   void dispose() {
-    _text.dispose();
+    textController.dispose();
     super.dispose();
   }
 
@@ -78,40 +132,51 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
           Wrap(
             spacing: 8,
             children: [
-              for (final mood in _moods)
+              for (final mood in moods)
                 ChoiceChip(
                   label: Text(mood),
-                  selected: _mood == mood,
-                  onSelected: _saving
+                  selected: selectedMood == mood,
+                  onSelected: isSaving
                       ? null
-                      : (selected) =>
-                            setState(() => _mood = selected ? mood : null),
+                      : (selected) {
+                          setState(() => selectedMood = selected ? mood : null);
+                        },
                 ),
             ],
           ),
           const SizedBox(height: 16),
           TextField(
-            controller: _text,
-            enabled: !_saving,
+            controller: textController,
+            enabled: !isSaving,
             minLines: 4,
             maxLines: 8,
             maxLength: 2000,
+            onChanged: (_) {
+              if (themeMessage != null) {
+                setState(() => themeMessage = null);
+              }
+            },
             decoration: const InputDecoration(
               labelText: 'What’s on your mind?',
               border: OutlineInputBorder(),
             ),
           ),
-          if (_error != null)
+          OutlinedButton(
+            onPressed: isSaving ? null : checkTheme,
+            child: const Text('Check Theme'),
+          ),
+          if (themeMessage != null) Text(themeMessage!),
+          if (errorMessage != null)
             Text(
-              _error!,
+              errorMessage!,
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
-          if (_saving)
+          if (isSaving)
             const Text('Waiting for Firestore to confirm the save…'),
           const SizedBox(height: 12),
           FilledButton(
-            onPressed: _saving ? null : _save,
-            child: Text(_saving ? 'Saving…' : 'Save Entry'),
+            onPressed: isSaving ? null : saveEntry,
+            child: Text(isSaving ? 'Saving…' : 'Save Entry'),
           ),
         ],
       ),
