@@ -8,45 +8,6 @@ import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-class JournalTheme {
-  const JournalTheme(this.name, this.matchedWords);
-
-  final String name;
-  final List<String> matchedWords;
-}
-
-JournalTheme? suggestJournalTheme(String text) {
-  const themeWords = {
-    'School': ['class', 'exam', 'homework', 'study'],
-    'Sleep': ['sleep', 'tired', 'bed', 'rest'],
-    'Social': ['friend', 'friends', 'family', 'party'],
-  };
-
-  final words = RegExp(r'[a-z]+')
-      .allMatches(text.toLowerCase())
-      .map((match) => match.group(0)!)
-      .toSet();
-
-  JournalTheme? bestTheme;
-  var bestScore = 0;
-  var hasTie = false;
-
-  for (final theme in themeWords.entries) {
-    final matches = theme.value.where(words.contains).toList();
-
-    if (matches.length > bestScore) {
-      bestScore = matches.length;
-      bestTheme = JournalTheme(theme.key, matches);
-      hasTie = false;
-    } else if (matches.isNotEmpty && matches.length == bestScore) {
-      hasTie = true;
-    }
-  }
-
-  if (hasTie) return null;
-  return bestTheme;
-}
-
 class NewEntryScreen extends StatefulWidget {
   const NewEntryScreen({super.key});
 
@@ -55,13 +16,20 @@ class NewEntryScreen extends StatefulWidget {
 }
 
 class _NewEntryScreenState extends State<NewEntryScreen> {
-  static const moods = ['Happy', 'Calm', 'Okay', 'Sad', 'Stressed'];
+  final moods = [
+    'Happy',
+    'Calm',
+    'Okay',
+    'Sad',
+    'Stressed',
+  ];
 
   final textController = TextEditingController();
+
   String prompt = 'How are you feeling today?';
   String? selectedMood;
   String? errorMessage;
-  String? themeMessage;
+
   bool isSaving = false;
 
   @override
@@ -69,7 +37,7 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
     super.initState();
 
     if (Firebase.apps.isNotEmpty) {
-      unawaited(loadPrompt());
+      loadPrompt();
     }
   }
 
@@ -85,37 +53,30 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
               : const Duration(hours: 1),
         ),
       );
+
       await config.fetchAndActivate();
     } on FirebaseException {
-      // Keep the last activated prompt if the fetch fails.
+      debugPrint('Using saved journal prompt.');
     }
 
     if (!mounted) return;
 
-    final newPrompt = config.getString('journal_prompt').trim();
-    if (newPrompt.isNotEmpty) {
-      setState(() => prompt = newPrompt);
+    final newPrompt = config.getString('journal_prompt');
+
+    if (newPrompt.trim().isNotEmpty) {
+      setState(() {
+        prompt = newPrompt;
+      });
     }
-  }
-
-  void checkTheme() {
-    final theme = suggestJournalTheme(textController.text);
-
-    setState(() {
-      if (theme == null) {
-        themeMessage = 'No clear theme yet.';
-      } else {
-        final words = theme.matchedWords.join(', ');
-        themeMessage = 'Suggested theme: ${theme.name} (matched: $words)';
-      }
-    });
   }
 
   Future<void> logJournalSave() async {
     try {
-      await FirebaseAnalytics.instance.logEvent(name: 'journal_entry_saved');
+      await FirebaseAnalytics.instance.logEvent(
+        name: 'journal_entry_saved',
+      );
     } catch (_) {
-      debugPrint('Could not log the journal save event.');
+      debugPrint('Could not record analytics event.');
     }
   }
 
@@ -123,16 +84,22 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
     if (isSaving) return;
 
     final text = textController.text.trim();
-    final mood = selectedMood;
 
-    if (mood == null || text.isEmpty) {
-      setState(() => errorMessage = 'Pick a mood and write a journal entry.');
+    if (selectedMood == null || text.isEmpty) {
+      setState(() {
+        errorMessage = 'Pick a mood and write a journal entry.';
+      });
+
       return;
     }
 
     final user = FirebaseAuth.instance.currentUser;
+
     if (user == null) {
-      setState(() => errorMessage = 'Sign in again to save your entry.');
+      setState(() {
+        errorMessage = 'Please sign in again.';
+      });
+
       return;
     }
 
@@ -148,24 +115,23 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
           .collection('entries')
           .add({
             'text': text,
-            'mood': mood,
+            'mood': selectedMood,
             'createdAt': FieldValue.serverTimestamp(),
           });
+
+      unawaited(logJournalSave());
+
+      if (!mounted) return;
+
+      Navigator.pop(context, true);
     } on FirebaseException {
       if (!mounted) return;
 
       setState(() {
         isSaving = false;
-        errorMessage = 'Could not save your entry. Try again.';
+        errorMessage = 'Could not save entry. Try again.';
       });
-      return;
     }
-
-    // The entry is saved, so Analytics can run in the background.
-    unawaited(logJournalSave());
-
-    if (!mounted) return;
-    Navigator.of(context).pop(true);
   }
 
   @override
@@ -177,14 +143,29 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('New Entry')),
+      appBar: AppBar(
+        title: const Text('New Entry'),
+      ),
       body: ListView(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(20),
         children: [
-          Text(prompt, style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 16),
-          Text('Pick a mood', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
+          Text(
+            prompt,
+            style: const TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+
+          const SizedBox(height: 20),
+
+          const Text(
+            'Pick a mood',
+            style: TextStyle(fontSize: 18),
+          ),
+
+          const SizedBox(height: 10),
+
           Wrap(
             spacing: 8,
             children: [
@@ -195,44 +176,44 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
                   onSelected: isSaving
                       ? null
                       : (selected) {
-                          setState(() => selectedMood = selected ? mood : null);
+                          setState(() {
+                            selectedMood = selected ? mood : null;
+                          });
                         },
                 ),
             ],
           ),
-          const SizedBox(height: 16),
+
+          const SizedBox(height: 20),
+
           TextField(
             controller: textController,
             enabled: !isSaving,
-            minLines: 4,
-            maxLines: 8,
+            minLines: 5,
+            maxLines: 10,
             maxLength: 2000,
-            onChanged: (_) {
-              if (themeMessage != null) {
-                setState(() => themeMessage = null);
-              }
-            },
             decoration: const InputDecoration(
               labelText: 'What’s on your mind?',
               border: OutlineInputBorder(),
             ),
           ),
-          OutlinedButton(
-            onPressed: isSaving ? null : checkTheme,
-            child: const Text('Check Theme'),
-          ),
-          if (themeMessage != null) Text(themeMessage!),
+
           if (errorMessage != null)
             Text(
               errorMessage!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+              style: const TextStyle(color: Colors.red),
             ),
+
           if (isSaving)
             const Text('Waiting for Firestore to confirm the save…'),
-          const SizedBox(height: 12),
+
+          const SizedBox(height: 15),
+
           FilledButton(
             onPressed: isSaving ? null : saveEntry,
-            child: Text(isSaving ? 'Saving…' : 'Save Entry'),
+            child: Text(
+              isSaving ? 'Saving...' : 'Save Entry',
+            ),
           ),
         ],
       ),

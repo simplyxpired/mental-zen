@@ -3,19 +3,23 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
 import 'firebase_options.dart';
+import 'new_entry_screen.dart';
+import 'journal_history_screen.dart';
+import 'mood_trends_screen.dart';
+import 'resources_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
+
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+
   runApp(const MentalZenApp(home: AuthGate()));
 }
 
 class MentalZenApp extends StatelessWidget {
-  const MentalZenApp({super.key, this.home = const HomeScreen()});
-
   final Widget home;
+
+  const MentalZenApp({super.key, this.home = const HomeScreen()});
 
   @override
   Widget build(BuildContext context) {
@@ -39,29 +43,34 @@ class AuthGate extends StatefulWidget {
 }
 
 class _AuthGateState extends State<AuthGate> {
-  final _auth = FirebaseAuth.instance;
-  late final Stream<User?> _authChanges = _auth.authStateChanges();
+  final auth = FirebaseAuth.instance;
+
+  late final Stream<User?> authChanges = auth.authStateChanges();
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<User?>(
-      stream: _authChanges,
+      stream: authChanges,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return const Scaffold(
-            body: Center(child: Text('Could not check your sign-in status.')),
+            body: Center(child: Text('Could not check sign-in status.')),
           );
         }
+
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Scaffold(
             body: Center(child: CircularProgressIndicator()),
           );
         }
-        if (snapshot.data == null) {
+
+        final user = snapshot.data;
+
+        if (user == null) {
           return const AuthScreen();
         }
 
-        return HomeScreen(onSignOut: _auth.signOut);
+        return HomeScreen(userId: user.uid, onSignOut: auth.signOut);
       },
     );
   }
@@ -75,66 +84,84 @@ class AuthScreen extends StatefulWidget {
 }
 
 class _AuthScreenState extends State<AuthScreen> {
-  final _email = TextEditingController();
-  final _password = TextEditingController();
-  bool _busy = false;
-  String? _error;
+  final emailController = TextEditingController();
+  final passwordController = TextEditingController();
 
-  Future<void> _submit({required bool createAccount}) async {
-    if (_busy) return;
+  bool isLoading = false;
+  String? errorMessage;
 
-    final email = _email.text.trim();
-    final password = _password.text;
+  Future<void> submit(bool createAccount) async {
+    if (isLoading) return;
+
+    final email = emailController.text.trim();
+    final password = passwordController.text;
 
     if (email.isEmpty || password.isEmpty) {
-      setState(() => _error = 'Enter your email and password.');
+      setState(() {
+        errorMessage = 'Enter your email and password.';
+      });
+
       return;
     }
 
     setState(() {
-      _busy = true;
-      _error = null;
+      isLoading = true;
+      errorMessage = null;
     });
 
     try {
       final auth = FirebaseAuth.instance;
+
       if (createAccount) {
         await auth.createUserWithEmailAndPassword(
           email: email,
           password: password,
         );
       } else {
-        await auth.signInWithEmailAndPassword(
-          email: email,
-          password: password,
-        );
+        await auth.signInWithEmailAndPassword(email: email, password: password);
       }
     } on FirebaseAuthException catch (error) {
       if (!mounted) return;
 
       setState(() {
-        _error = switch (error.code) {
-          'invalid-email' => 'Enter a valid email address.',
-          'weak-password' => 'Choose a stronger password.',
-          'email-already-in-use' => 'An account already uses this email.',
-          'network-request-failed' => 'Check your connection and try again.',
-          'invalid-credential' ||
-          'user-not-found' ||
-          'wrong-password' => 'Check your email and password.',
-          _ => 'Could not complete the request. Try again.',
-        };
+        switch (error.code) {
+          case 'invalid-email':
+            errorMessage = 'Enter a valid email.';
+            break;
+
+          case 'weak-password':
+            errorMessage = 'Choose a stronger password.';
+            break;
+
+          case 'email-already-in-use':
+            errorMessage = 'This email is already registered.';
+            break;
+
+          case 'network-request-failed':
+            errorMessage = 'Check your internet connection.';
+            break;
+
+          case 'invalid-credential':
+          case 'user-not-found':
+          case 'wrong-password':
+            errorMessage = 'Check your email and password.';
+            break;
+
+          default:
+            errorMessage = 'Something went wrong. Try again.';
+        }
       });
     } finally {
       if (mounted) {
-        setState(() => _busy = false);
+        setState(() => isLoading = false);
       }
     }
   }
 
   @override
   void dispose() {
-    _email.dispose();
-    _password.dispose();
+    emailController.dispose();
+    passwordController.dispose();
     super.dispose();
   }
 
@@ -145,29 +172,54 @@ class _AuthScreenState extends State<AuthScreen> {
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [
+          const SizedBox(height: 30),
+
+          const Icon(Icons.spa, size: 80, color: Colors.teal),
+
+          const SizedBox(height: 15),
+
+          const Center(
+            child: Text(
+              'Mental Zen',
+              style: TextStyle(fontSize: 30, fontWeight: FontWeight.bold),
+            ),
+          ),
+
+          const SizedBox(height: 25),
+
           TextField(
-            controller: _email,
+            controller: emailController,
             keyboardType: TextInputType.emailAddress,
             autocorrect: false,
-            decoration: const InputDecoration(labelText: 'Email'),
-          ),
-          TextField(
-            controller: _password,
-            obscureText: true,
-            decoration: const InputDecoration(labelText: 'Password'),
-          ),
-          const SizedBox(height: 16),
-          if (_error != null)
-            Text(
-              _error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            decoration: const InputDecoration(
+              labelText: 'Email',
+              border: OutlineInputBorder(),
             ),
-          FilledButton(
-            onPressed: _busy ? null : () => _submit(createAccount: false),
-            child: Text(_busy ? 'Please wait…' : 'Sign In'),
           ),
+
+          const SizedBox(height: 15),
+
+          TextField(
+            controller: passwordController,
+            obscureText: true,
+            decoration: const InputDecoration(
+              labelText: 'Password',
+              border: OutlineInputBorder(),
+            ),
+          ),
+
+          const SizedBox(height: 15),
+
+          if (errorMessage != null)
+            Text(errorMessage!, style: const TextStyle(color: Colors.red)),
+
+          FilledButton(
+            onPressed: isLoading ? null : () => submit(false),
+            child: Text(isLoading ? 'Please wait...' : 'Sign In'),
+          ),
+
           OutlinedButton(
-            onPressed: _busy ? null : () => _submit(createAccount: true),
+            onPressed: isLoading ? null : () => submit(true),
             child: const Text('Create Account'),
           ),
         ],
@@ -177,9 +229,10 @@ class _AuthScreenState extends State<AuthScreen> {
 }
 
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key, this.onSignOut});
-
+  final String? userId;
   final Future<void> Function()? onSignOut;
+
+  const HomeScreen({super.key, this.userId, this.onSignOut});
 
   @override
   Widget build(BuildContext context) {
@@ -198,77 +251,98 @@ class HomeScreen extends StatelessWidget {
                   await signOut();
                 } on FirebaseAuthException {
                   if (!context.mounted) return;
+
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Could not sign out. Try again.'),
-                    ),
+                    const SnackBar(content: Text('Could not sign out.')),
                   );
                 }
               },
             ),
         ],
       ),
-      body: Padding(
+
+      body: ListView(
         padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'How are you feeling today?',
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              icon: const Icon(Icons.edit_outlined),
-              label: const Text('New Entry'),
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (context) => const JournalScreen(
-                      title: 'New Entry',
-                      message: 'The journal form will go here.',
-                    ),
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.history),
-              label: const Text('Journal History'),
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (context) => const JournalScreen(
-                      title: 'Journal History',
-                      message: 'Saved entries will appear here.',
-                    ),
-                  ),
-                );
-              },
-            ),
-          ],
-        ),
+        children: [
+          const Icon(Icons.spa, color: Colors.teal, size: 70),
+
+          const SizedBox(height: 20),
+
+          const Text(
+            'How are you feeling today?',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 25, fontWeight: FontWeight.bold),
+          ),
+
+          const SizedBox(height: 30),
+
+          FilledButton.icon(
+            icon: const Icon(Icons.edit_outlined),
+            label: const Text('New Entry'),
+            onPressed: () async {
+              final saved = await Navigator.push<bool>(
+                context,
+                MaterialPageRoute(builder: (context) => const NewEntryScreen()),
+              );
+
+              if (!context.mounted || saved != true) return;
+
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Journal entry saved.')),
+              );
+            },
+          ),
+
+          const SizedBox(height: 15),
+
+          OutlinedButton.icon(
+            icon: const Icon(Icons.history),
+            label: const Text('Journal History'),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => JournalHistoryScreen(userId: userId),
+                ),
+              );
+            },
+          ),
+
+          const SizedBox(height: 15),
+
+          OutlinedButton.icon(
+            icon: const Icon(Icons.bar_chart),
+            label: const Text('Mood Trends'),
+            onPressed: userId == null
+                ? null
+                : () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => MoodTrendsScreen(userId: userId!),
+                      ),
+                    );
+                  },
+          ),
+
+          const SizedBox(height: 15),
+
+          OutlinedButton.icon(
+            icon: const Icon(Icons.menu_book),
+            label: const Text('Wellness Resources'),
+            onPressed: userId == null
+                ? null
+                : () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => ResourcesScreen(userId: userId!),
+                      ),
+                    );
+                  },
+          ),
+        ],
       ),
-    );
-  }
-}
-
-class JournalScreen extends StatelessWidget {
-  const JournalScreen({
-    super.key,
-    required this.title,
-    required this.message,
-  });
-
-  final String title;
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: Center(child: Text(message)),
     );
   }
 }
