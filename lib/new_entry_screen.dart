@@ -1,5 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_remote_config/firebase_remote_config.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 class JournalTheme {
@@ -50,12 +53,48 @@ class NewEntryScreen extends StatefulWidget {
 
 class _NewEntryScreenState extends State<NewEntryScreen> {
   static const moods = ['Happy', 'Calm', 'Okay', 'Sad', 'Stressed'];
+  static const defaultPrompt = 'How are you feeling today?';
 
   final textController = TextEditingController();
+  String prompt = defaultPrompt;
   String? selectedMood;
   String? errorMessage;
   String? themeMessage;
   bool isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+
+    if (Firebase.apps.isNotEmpty) {
+      loadPrompt();
+    }
+  }
+
+  Future<void> loadPrompt() async {
+    final config = FirebaseRemoteConfig.instance;
+
+    try {
+      await config.setConfigSettings(
+        RemoteConfigSettings(
+          fetchTimeout: const Duration(seconds: 5),
+          minimumFetchInterval: kDebugMode
+              ? Duration.zero
+              : const Duration(hours: 1),
+        ),
+      );
+      await config.fetchAndActivate();
+    } on FirebaseException {
+      // The last activated prompt is still available if the fetch fails.
+    }
+
+    if (!mounted) return;
+
+    final newPrompt = config.getString('journal_prompt').trim();
+    if (newPrompt.isNotEmpty) {
+      setState(() => prompt = newPrompt);
+    }
+  }
 
   void checkTheme() {
     final theme = suggestJournalTheme(textController.text);
@@ -107,6 +146,7 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
       Navigator.of(context).pop(true);
     } on FirebaseException {
       if (!mounted) return;
+
       setState(() {
         isSaving = false;
         errorMessage = 'Could not save your entry. Try again.';
@@ -127,6 +167,8 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [
+          Text(prompt, style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 16),
           Text('Pick a mood', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
           Wrap(
