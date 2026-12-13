@@ -46,6 +46,7 @@ dependencies:
   timezone: 0.10.1
   flutter_timezone: 5.1.0
   cloud_functions: ^7.1.0
+  firebase_storage: ^14.1.0
 
 dev_dependencies:
   flutter_test:

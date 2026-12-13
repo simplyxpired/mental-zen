@@ -1,3 +1,7 @@
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/foundation.dart';
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -66,10 +70,63 @@ class _ResourcesScreenState extends State<ResourcesScreen> {
     },
   ];
 
+  static FirebaseStorage? resourceStorage;
+
+  Future<void> loadResourceDescriptions() async {
+    if (!kDebugMode || Firebase.apps.isEmpty) return;
+
+    try {
+      if (resourceStorage == null) {
+        final app = Firebase.app();
+
+        final bucket =
+            app.options.storageBucket ??
+            '${app.options.projectId}.firebasestorage.app';
+
+        final storage = FirebaseStorage.instanceFor(
+          app: app,
+          bucket: 'gs://$bucket',
+        );
+
+        await storage.useStorageEmulator('10.0.2.2', 9199);
+
+        resourceStorage = storage;
+      }
+
+      final data = await resourceStorage!
+          .ref('resources.json')
+          .getData(100000)
+          .timeout(const Duration(seconds: 8));
+
+      if (data == null || !mounted) return;
+
+      final descriptions =
+          jsonDecode(utf8.decode(data)) as Map<String, dynamic>;
+
+      setState(() {
+        for (final resource in resources) {
+          final category = resource['category'];
+          final description = descriptions[category];
+
+          if (description is String &&
+              description.trim().isNotEmpty &&
+              description.length <= 500) {
+            resource['description'] = description;
+          }
+        }
+      });
+
+      debugPrint('Resources loaded from Firebase Storage.');
+    } catch (_) {
+      debugPrint('Using local resource descriptions.');
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     loadFavorites();
+    loadResourceDescriptions();
   }
 
   Future<void> loadFavorites() async {
@@ -215,6 +272,8 @@ class _ResourcesScreenState extends State<ResourcesScreen> {
               padding: EdgeInsets.all(20),
               child: Center(child: Text('No saved resources yet.')),
             ),
+
+          const SizedBox(height: 15),
 
           for (final resource in filteredResources)
             Card(
