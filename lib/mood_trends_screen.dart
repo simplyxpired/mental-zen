@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import 'weekly_goal.dart';
+
 const defaultReflection = 'What stood out to you today?';
 
 String? getReflection(List<String> moods) {
@@ -71,6 +73,7 @@ class _MoodTrendsScreenState extends State<MoodTrendsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Mood Trends')),
+
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: entries,
         builder: (context, snapshot) {
@@ -86,7 +89,6 @@ class _MoodTrendsScreenState extends State<MoodTrendsScreen> {
 
           final dailyMoods = <String, String>{};
 
-          // Keep the newest entry for each local day.
           for (final document in documents) {
             final data = document.data();
 
@@ -104,6 +106,7 @@ class _MoodTrendsScreenState extends State<MoodTrendsScreen> {
           }
 
           final today = DateTime.now();
+
           final weeklyMoods = <String>[];
           final weekDates = <DateTime>[];
 
@@ -153,7 +156,11 @@ class _MoodTrendsScreenState extends State<MoodTrendsScreen> {
                   'Showing saved device data. Some entries may be missing.',
                 ),
 
-              const SizedBox(height: 20),
+              const SizedBox(height: 15),
+
+              WeeklyGoal(userId: widget.userId, completedDays: recordedDays),
+
+              const SizedBox(height: 15),
 
               Card(
                 child: Column(
@@ -164,10 +171,12 @@ class _MoodTrendsScreenState extends State<MoodTrendsScreen> {
                           Icons.calendar_today,
                           color: Colors.teal,
                         ),
+
                         title: Text(
                           MaterialLocalizations.of(context)
                               .formatMediumDate(date),
                         ),
+
                         trailing: Text(
                           dailyMoods[getDateKey(date)] ?? 'No entry',
                         ),
@@ -223,10 +232,13 @@ class _MoodTrendsScreenState extends State<MoodTrendsScreen> {
 
               SwitchListTile(
                 title: const Text('Personalized reflections'),
+
                 subtitle: const Text(
                   'Use your recent mood selections on this screen.',
                 ),
+
                 value: showReflection,
+
                 onChanged: (value) {
                   setState(() {
                     showReflection = value;
