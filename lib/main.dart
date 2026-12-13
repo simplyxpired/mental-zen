@@ -1,3 +1,4 @@
+import 'account_screen.dart';
 import 'notification_setup.dart';
 import 'notification_service.dart';
 import 'reminder_screen.dart';
@@ -355,6 +356,23 @@ class HomeScreen extends StatelessWidget {
                       context,
                       MaterialPageRoute(
                         builder: (context) => ReminderScreen(userId: userId!),
+                      ),
+                    );
+                  },
+          ),
+
+          const SizedBox(height: 15),
+
+          OutlinedButton.icon(
+            icon: const Icon(Icons.settings_outlined),
+            label: const Text('Account Settings'),
+            onPressed: userId == null
+                ? null
+                : () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => const AccountScreen(),
                       ),
                     );
                   },
