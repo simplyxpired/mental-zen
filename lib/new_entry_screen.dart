@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_remote_config/firebase_remote_config.dart';
@@ -53,10 +56,9 @@ class NewEntryScreen extends StatefulWidget {
 
 class _NewEntryScreenState extends State<NewEntryScreen> {
   static const moods = ['Happy', 'Calm', 'Okay', 'Sad', 'Stressed'];
-  static const defaultPrompt = 'How are you feeling today?';
 
   final textController = TextEditingController();
-  String prompt = defaultPrompt;
+  String prompt = 'How are you feeling today?';
   String? selectedMood;
   String? errorMessage;
   String? themeMessage;
@@ -67,7 +69,7 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
     super.initState();
 
     if (Firebase.apps.isNotEmpty) {
-      loadPrompt();
+      unawaited(loadPrompt());
     }
   }
 
@@ -85,7 +87,7 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
       );
       await config.fetchAndActivate();
     } on FirebaseException {
-      // The last activated prompt is still available if the fetch fails.
+      // Keep the last activated prompt if the fetch fails.
     }
 
     if (!mounted) return;
@@ -107,6 +109,14 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
         themeMessage = 'Suggested theme: ${theme.name} (matched: $words)';
       }
     });
+  }
+
+  Future<void> logJournalSave() async {
+    try {
+      await FirebaseAnalytics.instance.logEvent(name: 'journal_entry_saved');
+    } catch (_) {
+      debugPrint('Could not log the journal save event.');
+    }
   }
 
   Future<void> saveEntry() async {
@@ -141,9 +151,6 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
             'mood': mood,
             'createdAt': FieldValue.serverTimestamp(),
           });
-
-      if (!mounted) return;
-      Navigator.of(context).pop(true);
     } on FirebaseException {
       if (!mounted) return;
 
@@ -151,7 +158,14 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
         isSaving = false;
         errorMessage = 'Could not save your entry. Try again.';
       });
+      return;
     }
+
+    // The entry is saved, so Analytics can run in the background.
+    unawaited(logJournalSave());
+
+    if (!mounted) return;
+    Navigator.of(context).pop(true);
   }
 
   @override
