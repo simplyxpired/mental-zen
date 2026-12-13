@@ -1,3 +1,7 @@
+import 'notification_setup.dart';
+import 'notification_service.dart';
+import 'reminder_screen.dart';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
@@ -70,7 +74,21 @@ class _AuthGateState extends State<AuthGate> {
           return const AuthScreen();
         }
 
-        return HomeScreen(userId: user.uid, onSignOut: auth.signOut);
+        return NotificationSetup(
+          key: ValueKey(user.uid),
+          userId: user.uid,
+          child: HomeScreen(
+            userId: user.uid,
+            onSignOut: () async {
+              try {
+                await NotificationService().cancelReminder();
+              } catch (_) {
+                debugPrint('Could not cancel reminder.');
+              }
+              await auth.signOut();
+            },
+          ),
+        );
       },
     );
   }
@@ -320,6 +338,23 @@ class HomeScreen extends StatelessWidget {
                       context,
                       MaterialPageRoute(
                         builder: (context) => MoodTrendsScreen(userId: userId!),
+                      ),
+                    );
+                  },
+          ),
+
+          const SizedBox(height: 15),
+
+          OutlinedButton.icon(
+            icon: const Icon(Icons.notifications_outlined),
+            label: const Text('Reminders'),
+            onPressed: userId == null
+                ? null
+                : () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => ReminderScreen(userId: userId!),
                       ),
                     );
                   },
