@@ -16,6 +16,9 @@ class NotificationService {
   static final notifications = FlutterLocalNotificationsPlugin();
 
   static const reminderId = 100;
+  static const cloudMessageId = 200;
+
+  static StreamSubscription<RemoteMessage>? _messageSubscription;
 
   Future<void> initialize() async {
     tz.initializeTimeZones();
@@ -24,11 +27,49 @@ class NotificationService {
 
     tz.setLocalLocation(tz.getLocation(zone.identifier));
 
-    const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const android = AndroidInitializationSettings(
+      '@mipmap/ic_launcher',
+    );
 
     const settings = InitializationSettings(android: android);
 
     await notifications.initialize(settings);
+
+    await _messageSubscription?.cancel();
+
+    _messageSubscription =
+        FirebaseMessaging.onMessage.listen((message) async {
+      debugPrint('Firebase Cloud Message received');
+
+      final notification = message.notification;
+
+      if (notification == null) {
+        return;
+      }
+
+      const androidDetails = AndroidNotificationDetails(
+        'cloud_messages',
+        'Cloud Messages',
+        channelDescription: 'Mental Zen push notifications',
+        importance: Importance.high,
+        priority: Priority.high,
+      );
+
+      const details = NotificationDetails(
+        android: androidDetails,
+      );
+
+      try {
+        await notifications.show(
+          cloudMessageId,
+          notification.title ?? 'Mental Zen',
+          notification.body ?? 'Time to check in.',
+          details,
+        );
+      } catch (e) {
+        debugPrint('Notification display error: $e');
+      }
+    });
   }
 
   Future<bool> requestPermission() async {
@@ -40,7 +81,9 @@ class NotificationService {
       sound: true,
     );
 
-    if (permission.authorizationStatus != AuthorizationStatus.authorized) {
+    if (permission.authorizationStatus !=
+        AuthorizationStatus.authorized) {
+      debugPrint('Notification permission denied');
       return false;
     }
 
@@ -50,17 +93,24 @@ class NotificationService {
       if (kDebugMode) {
         registration = messaging.onRegistered.listen(
           (id) {
-            debugPrint('Firebase Installation ID: $id');
+            debugPrint('FCM Installation ID: $id');
+            debugPrint('Firebase Cloud Messaging registered');
           },
           onError: (Object error) {
-            debugPrint('Could not receive registration ID.');
+            debugPrint('FCM registration error: $error');
           },
         );
       }
 
       await messaging.register();
-    } catch (_) {
-      debugPrint('Could not register Firebase Messaging.');
+
+      debugPrint('FCM registration request completed');
+    } catch (e, stackTrace) {
+      debugPrint('Firebase Messaging error: $e');
+
+      if (kDebugMode) {
+        debugPrintStack(stackTrace: stackTrace);
+      }
     } finally {
       if (registration != null) {
         final listener = registration;
@@ -117,7 +167,9 @@ class NotificationService {
       priority: Priority.defaultPriority,
     );
 
-    const details = NotificationDetails(android: androidDetails);
+    const details = NotificationDetails(
+      android: androidDetails,
+    );
 
     await notifications.zonedSchedule(
       reminderId,
@@ -125,7 +177,8 @@ class NotificationService {
       'Take a moment to check in with yourself.',
       nextReminder,
       details,
-      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      androidScheduleMode:
+          AndroidScheduleMode.inexactAllowWhileIdle,
       matchDateTimeComponents: DateTimeComponents.time,
     );
   }
@@ -138,11 +191,18 @@ class NotificationService {
     String userId,
     Map<String, dynamic> settings,
   ) async {
-    await storage.write(key: 'reminders_$userId', value: jsonEncode(settings));
+    await storage.write(
+      key: 'reminders_$userId',
+      value: jsonEncode(settings),
+    );
   }
 
-  Future<Map<String, dynamic>?> loadSettings(String userId) async {
-    final saved = await storage.read(key: 'reminders_$userId');
+  Future<Map<String, dynamic>?> loadSettings(
+    String userId,
+  ) async {
+    final saved = await storage.read(
+      key: 'reminders_$userId',
+    );
 
     if (saved == null) {
       return null;
@@ -168,6 +228,11 @@ class NotificationService {
       return;
     }
 
-    await scheduleReminder(TimeOfDay(hour: time ~/ 60, minute: time % 60));
+    await scheduleReminder(
+      TimeOfDay(
+        hour: time ~/ 60,
+        minute: time % 60,
+      ),
+    );
   }
 }
